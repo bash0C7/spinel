@@ -152,3 +152,21 @@ class KwChild < KwBase
   end
 end
 p KwChild.new.go(0, c: 3)
+
+h = {a: 1, b: nil, c: false, d: nil}
+p h.compact!, h, h.compact!
+d = Hash.new(7)
+d[:x] = nil
+d[:y] = 2
+p d.compact!, d, d[:zz]
+p({}.compact!)
+begin
+  {a: nil}.freeze.compact!
+rescue => e
+  p e.class
+end
+begin
+  {a: 1}.freeze.compact!
+rescue => e
+  p e.class
+end

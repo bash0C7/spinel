@@ -229,6 +229,16 @@ static int fx_hash_core(sp_RbVal r, const char *name, int argc, sp_RbVal *argv, 
       *out = fx_hash_box(o);
       return 1;
     }
+    if (FX_IS("compact!")) {
+      sp_PolyPolyHash *m = fx_hash_mut(r, name);
+      sp_PolyArray *gone = sp_PolyArray_new();
+      SP_GC_ROOT(gone);
+      for (sp_int i = 0; i < m->len; i++)
+        if (m->vals[m->order[i]].tag == SP_TAG_NIL) sp_PolyArray_push(gone, m->keys[m->order[i]]);
+      for (sp_int i = 0; i < gone->len; i++) sp_PolyPolyHash_delete(m, gone->data[i]);
+      *out = gone->len ? r : sp_box_nil();
+      return 1;
+    }
     if (FX_IS("first")) {
       *out = h->len ? fx_pair(h->keys[h->order[0]], h->vals[h->order[0]]) : sp_box_nil();
       return 1;
