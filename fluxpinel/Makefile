@@ -642,6 +642,21 @@ test-host: $(HOST)/fluxpinel
 	$(MAKE) host HOST=$(BUILD)/host_bare KERNEL=test/kernel/bare.rb
 	ruby test/run.rb --require kernel/fluxpinel_cruby.rb --require test/kernel/bare.rb \
 	  $(BUILD)/host_bare/fluxpinel test/host_bare
+	$(MAKE) test-host-lib
+
+HOST_LIB_TEST = $(BUILD)/host_lib
+HOST_LIB_ENTRIES = FxEmbed.start,FxEmbed.positional,FxEmbed.keywords,FxEmbed.blocks,FxEmbed.hash_subclass,$\
+                   FxEmbed.keep,FxEmbed.churn,FxEmbed.use
+
+test-host-lib:
+	$(MAKE) host-lib HOST=$(HOST_LIB_TEST) KERNEL=test/kernel/embed.rb KERNEL_ENTRIES=$(HOST_LIB_ENTRIES)
+	$(CC) -Isrc $$(cat $(HOST_LIB_TEST)/embed.cflags) -c -o $(HOST_LIB_TEST)/main.o test/host_lib/main.c
+	$(CC) -o $(HOST_LIB_TEST)/main $(HOST_LIB_TEST)/main.o $(HOST_LIB_TEST)/embed.o $$(cat $(HOST_LIB_TEST)/embed.flags)
+	$(HOST_LIB_TEST)/main > $(HOST_LIB_TEST)/out.txt
+	diff test/host_lib/main.expected $(HOST_LIB_TEST)/out.txt
+	SPINEL_GC_STRESS=2 SPINEL_GC_VERIFY=1 $(HOST_LIB_TEST)/main > $(HOST_LIB_TEST)/out_stress.txt
+	diff test/host_lib/main.expected $(HOST_LIB_TEST)/out_stress.txt
+	$(HOST_LIB_TEST)/main -e | grep -x -- '-e: 1'
 
 # The tests on a build with the libraries in the binary (EMBED=1), in a
 # build directory of its own. The paths of the libraries in that binary
@@ -938,5 +953,5 @@ deps:
 clean:
 	rm -rf $(BUILD)
 
-.PHONY: all test park-audit host host-lib test-host test-embed test-valgrind oracle agree regress census why gem-oracle optcarrot deps gems libs install test-install test-xpin pregen test-bootstrap dist test-dist rbenv-def test-rbenv test-rbenv-archive \
+.PHONY: all test park-audit host host-lib test-host test-host-lib test-embed test-valgrind oracle agree regress census why gem-oracle optcarrot deps gems libs install test-install test-xpin pregen test-bootstrap dist test-dist rbenv-def test-rbenv test-rbenv-archive \
         clean FORCE
