@@ -69,3 +69,11 @@ rescue NameError => e
   p e.class
 end
 p f.public_method(:add).call(0)
+
+d = f.method(:add).dup
+p d.equal?(f.method(:add)), d == f.method(:add), d.call(1), d.receiver.equal?(f)
+c = f.method(:add).clone
+p c == f.method(:add), c.call(2)
+ud = Foo.instance_method(:add).dup
+p ud.class, ud == Foo.instance_method(:add), ud.bind(f).call(3)
+p 5.method(:+).dup.call(3), Object.instance_method(:to_s).clone.name

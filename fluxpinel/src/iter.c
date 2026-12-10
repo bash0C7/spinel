@@ -2206,6 +2206,10 @@ static int fx_method_value_core(sp_RbVal r, const char *name, int argc, sp_RbVal
     return 1;
   }
   if (blk || argc) return 0;
+  if (FX_IS("dup") || FX_IS("clone")) {
+    *out = fx_method_value_make(mv->recv, mv->m, mv->name, mv->klass, mv->bm.unbound);
+    return 1;
+  }
   if (FX_IS("to_proc")) { *out = sp_box_obj(fx_method_value_block(r)->proc, SP_BUILTIN_PROC); return 1; }
   if (FX_IS("unbind")) {
     *out = fx_method_value_make(sp_box_nil(), mv->m, mv->name, fx_method_value_owner(mv), 1);
