@@ -1,4 +1,4 @@
-# spinel: not-cruby -- CRuby's Psych builds a Date, Time, Regexp or a program's own object; this package raises NotImplementedError naming it.
+# spinel: not-cruby -- CRuby's Psych builds a Date without `require "date"`, a Regexp or a program's own object; this package raises NotImplementedError naming it.
 # A node Psych would build as an object of a class this package cannot make
 # (once the load permits the class, or under unsafe_load), freeze: true, an
 # Encoding and an ordered map raise NotImplementedError instead of answering
@@ -6,8 +6,7 @@
 require "psych"
 
 [
-  -> { Psych.safe_load("a: 2024-01-01", permitted_classes: ["Date"]) },
-  -> { Psych.unsafe_load("t: 2024-01-01 10:00:00") },
+  -> { Psych.unsafe_load("a: 2024-01-01") },
   -> { Psych.unsafe_load("a: !ruby/regexp /x/") },
   -> { Psych.unsafe_load("a: !ruby/object:Foo {}") },
   -> { Psych.unsafe_load("a: !!set {x: }") },

@@ -20,7 +20,7 @@
 # !ruby/regexp, !!set, a timestamp...) asks the class loader first, so an
 # unpermitted class raises DisallowedClass as in Psych. Not here, raised as
 # NotImplementedError where a program reaches them: building such an object
-# once the load permits its class (a Date or Time included) or under
+# once the load permits its class or under
 # unsafe_load, an Encoding (!ruby/encoding), an ordered map (!!omap),
 # `freeze: true`, dumping a value Psych would tag (a Range, a program's own
 # object), and a collection as a mapping key in a dump. Psych.parse and
@@ -116,6 +116,31 @@ module Psych
       raise NotImplementedError, "loading a #{name} from YAML is not supported in Spinel's psych"
     end
 
+    def parse_time(string)
+      date, time = *(string.split(/[ tT]/, 2))
+      (yy, m, dd) = date.match(/^(-?\d{4})-(\d{1,2})-(\d{1,2})/).captures.map { |x| x.to_i }
+      md = time.match(/(\d+:\d+:\d+)(?:\.(\d*))?\s*(Z|[-+]\d+(:\d\d)?)?/)
+
+      (hh, mm, ss) = md[1].split(':').map { |x| x.to_i }
+      us = (md[2] ? Rational("0.#{md[2]}") : 0) * 1000000
+
+      time = Time.utc(yy, m, dd, hh, mm, ss, us)
+
+      return time if 'Z' == md[3]
+      return Time.at(time.to_i, us) unless md[3]
+
+      tz = md[3].match(/^([+\-]?\d{1,2})\:?(\d{1,2})?$/)[1..-1].compact.map { |digit| Integer(digit, 10) }
+      offset = tz.first * 3600
+
+      if offset < 0
+        offset -= ((tz[1] || 0) * 60)
+      else
+        offset += ((tz[1] || 0) * 60)
+      end
+
+      Time.new(yy, m, dd, hh, mm, ss+us/(1_000_000r), offset)
+    end
+
     def tokenize(string)
       return nil if string.empty?
       if string.match?(STRINGISH_RE) || string.include?("\n")
@@ -134,11 +159,20 @@ module Psych
       elsif string.match?(TIME_RE)
         return :sp_time if @for_dump
         raise DisallowedClass.new("load", "Time") unless permits?("Time")
-        raise NotImplementedError, "YAML timestamps (Time) are not supported in Spinel's psych"
+        begin
+          parse_time(string)
+        rescue ArgumentError
+          string
+        end
       elsif string.match?(DATE_RE)
         return :sp_date if @for_dump
         raise DisallowedClass.new("load", "Date") unless permits?("Date")
-        raise NotImplementedError, "YAML dates (Date) are not supported in Spinel's psych"
+        raise NotImplementedError, "YAML dates (Date) need require \"date\" in Spinel's psych" unless defined?(Date)
+        begin
+          Date.strptime(string, "%F", Date::GREGORIAN)
+        rescue ArgumentError
+          string
+        end
       elsif string.match?(/^\+?\.inf$/i)
         Float::INFINITY
       elsif string.match?(/^-\.inf$/i)
