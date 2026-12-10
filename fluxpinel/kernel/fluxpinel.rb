@@ -25,6 +25,7 @@ module Fluxpinel
   native_func :load, [:string], :any, "fx_api_load"
   native_func :eval, [:string], :any, "fx_api_eval"
   native_func :call, [:any, :string, :any], :any, "fx_api_call"
+  native_func :call_kw, [:any, :string, :any, :any, :any], :any, "fx_api_call_kw"
   native_func :session, [], :any, "fx_api_session"
   native_func :feed, [:any, :string], :string, "fx_api_feed"
 end

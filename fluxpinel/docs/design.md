@@ -1708,6 +1708,10 @@ functions (`src/host.c`), and a kernel does `require_relative` of it:
 - `Fluxpinel.eval(src)` does the same for a String.
 - `Fluxpinel.call(obj, name, args)` calls a method of a value of Fluxpinel. The poly
   dispatch of AOT code does not know the classes of Fluxpinel.
+- `Fluxpinel.call_kw(obj, name, args, kw, blk)` is the same call with the
+  keywords of the Hash `kw` and the block `blk`, each `nil` for none. The
+  block is a Proc of the runtime or of a script. A yield of the script
+  calls a Proc of the runtime with no walker lock.
 - `Fluxpinel.session` and `Fluxpinel.feed(session, line)` run a console
   session (section 5.1).
 

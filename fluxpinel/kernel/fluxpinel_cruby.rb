@@ -90,6 +90,7 @@ module FluxpinelCRuby
     "fx_api_load" => ->(path) { FluxpinelCRuby.fresh.eval(File.read(path), path) },
     "fx_api_eval" => ->(src) { FluxpinelCRuby.fresh.eval(src) },
     "fx_api_call" => ->(obj, name, args) { obj.public_send(name, *args) },
+    "fx_api_call_kw" => ->(obj, name, args, kw, blk) { obj.public_send(name, *args, **(kw || {}), &blk) },
     "fx_api_session" => -> { Session.new },
     "fx_api_feed" => ->(session, line) { session.feed(line) }
   }.freeze

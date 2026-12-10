@@ -342,6 +342,60 @@ sp_RbVal fx_api_call(sp_RbVal obj, const char *name, sp_RbVal args) {
   return r;
 }
 
+static sp_RbVal fx_api_block_step(void *ctx, int argc, sp_RbVal *argv) {
+  SP_GC_SAVE();
+  sp_Proc *p = (sp_Proc *)ctx;
+  SP_GC_ROOT(p);
+  int n = argc > 16 ? 16 : argc;
+  sp_int slots[16] = { 0 };
+  sp_RbVal r = sp_box_nil();
+  SP_GC_ROOT_RBVAL(r);
+  FX_UNLOCKED_ROOT(
+    {
+      for (int i = 0; i < n; i++) {
+        _sp_proc_poly_args[i] = argv[i];
+        slots[i] = argv[i].tag == SP_TAG_OBJ ? (sp_int)(uintptr_t)argv[i].v.p : sp_poly_slot_arg(argv[i]);
+      }
+      _sp_proc_poly_ret = sp_box_nil();
+      sp_proc_call(p, n, slots);
+      r = _sp_proc_poly_ret;
+    },
+    SP_GC_ROOT_RBVAL(r));
+  return r;
+}
+
+static sp_RbVal fx_api_send_kw(sp_RbVal obj, const char *name, int argc, sp_RbVal *argv, int kw, const FxBlock *blk) {
+  L.kwhash = kw ? argv[argc - 1].v.p : NULL;
+  sp_RbVal r = fx_send_b(obj, name, argc, argv, blk);
+  L.kwhash = NULL;
+  return r;
+}
+
+sp_RbVal fx_api_call_kw(sp_RbVal obj, const char *name, sp_RbVal args, sp_RbVal kw, sp_RbVal blk) {
+  fx_api_check();
+  SP_GC_ROOT_RBVAL(obj);
+  SP_GC_ROOT_RBVAL(args);
+  SP_GC_ROOT_RBVAL(kw);
+  SP_GC_ROOT_RBVAL(blk);
+  SP_GC_ROOT_STR(name);
+  int argc = args.tag == SP_TAG_NIL ? 0 : (int)sp_poly_length(args);
+  if (args.tag != SP_TAG_NIL && !fx_is_array(args))
+    sp_raise_cls("TypeError", sp_sprintf("no implicit conversion of %s into Array", sp_poly_class_name(args)));
+  int has_kw = kw.tag != SP_TAG_NIL;
+  if (has_kw && !fx_is_hash(kw))
+    sp_raise_cls("TypeError", sp_sprintf("no implicit conversion of %s into Hash", sp_poly_class_name(kw)));
+  if (blk.tag != SP_TAG_NIL && !fx_is_proc(blk))
+    sp_raise_cls("TypeError", sp_sprintf("wrong argument type %s (expected Proc)", sp_poly_class_name(blk)));
+  sp_RbVal argv[argc + 1];
+  for (int i = 0; i < argc; i++) argv[i] = sp_poly_arr_get(args, i);
+  if (has_kw) argv[argc++] = kw;
+  FxBlock cb = { .cfn = fx_api_block_step, .ctx = blk.v.p };
+  const FxBlock *b = blk.tag == SP_TAG_NIL ? NULL : ((sp_Proc *)blk.v.p)->fn ? &cb : &((FxProc *)blk.v.p)->b;
+  sp_RbVal r;
+  FX_LOCKED(r = fx_api_send_kw(obj, name, argc, argv, has_kw, b));
+  return r;
+}
+
 #else
 
 static void fx_host_init(void) {}

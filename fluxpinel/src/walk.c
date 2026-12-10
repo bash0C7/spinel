@@ -1086,6 +1086,9 @@ static void fx_proc_scan(void *p) {
   if (b->home && b->home->heap) sp_gc_mark(b->home);
   /* the Proc of a Method keeps the Method */
   if (b->cfn == fx_method_value_step || b->cfn == fx_curry_step || b->cfn == fx_compose_step) sp_gc_mark(b->ctx);
+#ifdef FX_KERNEL
+  if (b->cfn == fx_api_block_step) sp_gc_mark(b->ctx);
+#endif
 }
 
 /* A Proc value for a block. A block that a Proc carries answers that Proc.

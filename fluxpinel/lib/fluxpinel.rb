@@ -39,6 +39,13 @@ module Fluxpinel
       obj.__send__(name, *(args || []))
     end
 
+    def self.call_kw(obj, name, args, kw, blk)
+      unless args.nil? || args.is_a?(Array)
+        raise TypeError, "no implicit conversion of #{args.class} into Array"
+      end
+      obj.__send__(name, *(args || []), **(kw || {}), &blk)
+    end
+
     def self.session
       raise NotImplementedError, "Fluxpinel.session needs a binary of xpin build"
     end
