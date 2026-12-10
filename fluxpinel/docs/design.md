@@ -1726,6 +1726,53 @@ same program runs there for the answer of a test.
 - A script does not replace a method that AOT code calls directly
   (section 5.1).
 
+### 3.6.7 Embed mode
+
+A program that has a `main` of its own can hold the host build. `make
+host-lib` compiles the TU of `make host` with `FX_NO_MAIN`, which leaves
+`main` out. The output is `$(HOST)/embed.o`, and `$(HOST)/embed.flags`
+names what the link of that program needs: the objects of the packages,
+the runtime, prism, the system libraries, the `-L` directories of
+Homebrew on macOS and the libraries that the kernel binds. The file is one
+line, with absolute paths.
+
+`$(HOST)/embed.cflags` names what a C file of that program needs to
+include `kernel.h`, the header of the kernel, and the runtime: the
+`-DSP_` defines of the build (`SP_ONE_STRING`, `SP_THREADS` and
+`SP_INT_OVERFLOW_MODE_*`), the defines that the kernel gives before its
+include of `spinel_rt.h` (`kernel_defines.h`, without `SPINEL_EXT_KERNEL`,
+which `kernel.h` replaces with `SPINEL_EXT_HOST`), and `-I` for `$(HOST)`
+and for the `lib` directory of spinel. The file is one line, with absolute
+paths.
+
+```sh
+make host-lib KERNEL=kernel.rb KERNEL_ENTRIES=App.run
+cc $(cat build/host/embed.cflags) -c app_use.c
+cc -Isrc -o app main.c build/host/embed.o $(cat build/host/embed.flags)
+```
+
+`src/fluxpinel_embed.h` declares two functions. The program calls the
+first once before any entry, and the second once after the last call:
+
+- `int fx_embed_init(int argc, char **argv)` starts the runtime and the
+  kernel, as the start of `fluxpinel` does. `argv[0]` is `$0`. The
+  options are those of the command that name no program: `-I`, `-w`,
+  `-W`, `--enable` and `--disable`, with `RUBYLIB` as in the command. The words after them are `ARGV`.
+  `-c`, `-e`, `-r`, `--console`, `--irb` and `--irb-port` are not options
+  of this mode: the function prints a line and answers 1. A wrong option
+  ends the process, as it ends the command. The function answers 0 when
+  Fluxpinel is ready. It holds the walker lock while it runs and leaves
+  it before it returns, so the kernel runs with no lock and
+  `Fluxpinel.load`, `Fluxpinel.call` and `Fluxpinel.eval` take it.
+- `int fx_embed_end(void)` runs the `at_exit` hooks of the script and of
+  the kernel, then waits for the threads that still run, as the end of the
+  program does. It answers the status that the hooks decided.
+
+This mode sets no signal handling, no `SIGPIPE` setting and no stack of
+its own: the walker runs on the stack of the caller, and a recursion that
+is too deep raises `SystemStackError`. An unsupported feature raises
+`NotImplementedError`, and the process goes on.
+
 ## 4. Use 2: oracle
 
 The oracle runs one program three ways and compares the output.

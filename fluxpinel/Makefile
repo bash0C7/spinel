@@ -599,15 +599,39 @@ $(HOST)/entries.c: $(HOST)/kernel.c tools/entry_gen.rb tools/c_box.rb
 $(HOST)/ivars.c: $(HOST)/kernel.c tools/ivar_gen.rb tools/c_box.rb
 	$(RUBY) tools/ivar_gen.rb $(HOST)/kernel.c > $@
 
-$(HOST)/$(HOST_NAME): src/*.c src/*.h $(HOST)/kernel.c $(HOST)/entries.c $(HOST)/ivars.c $(BUILD)/bop_gen_out.c \
-              $(BUILD)/off.flags $(BUILD)/prelude.inc $(BUILD)/responds.inc $(BUILD)/gem_dirs.h $(NATIVE_FLAGS) \
-              $(HOST)/link.args $(HOST)/kernel.libs $(HOST)/embed_mode $(EMBED_INC) $(PRISM_LIB)
-	$(CC) $(HOST_CFLAGS) -I$(HOST) -DFX_KERNEL=fx_kernel_init $(if $(KERNEL_MAIN),'-DFX_KERNEL_MAIN="$(KERNEL_MAIN)"') \
-	  -include src/kernel_prelude.h -include $(HOST)/kernel.c \
-	  -include $(HOST)/entries.c -include $(HOST)/ivars.c $$(cat $(BUILD)/off.flags) -o $@ src/main.c \
+HOST_DEPS = src/*.c src/*.h $(HOST)/kernel.c $(HOST)/entries.c $(HOST)/ivars.c $(BUILD)/bop_gen_out.c \
+            $(BUILD)/off.flags $(BUILD)/prelude.inc $(BUILD)/responds.inc $(BUILD)/gem_dirs.h $(NATIVE_FLAGS) \
+            $(HOST)/link.args $(HOST)/kernel.libs $(HOST)/embed_mode $(EMBED_INC) $(PRISM_LIB)
+HOST_CC = $(CC) $(HOST_CFLAGS) -I$(HOST) -DFX_KERNEL=fx_kernel_init \
+          -include src/kernel_prelude.h -include $(HOST)/kernel.c \
+          -include $(HOST)/entries.c -include $(HOST)/ivars.c $$(cat $(BUILD)/off.flags)
+
+$(HOST)/$(HOST_NAME): $(HOST_DEPS)
+	$(HOST_CC) $(if $(KERNEL_MAIN),'-DFX_KERNEL_MAIN="$(KERNEL_MAIN)"') -o $@ src/main.c \
 	  $(if $(NATIVE_FLAGS),$$(cat $(NATIVE_FLAGS))) $(LIBS) $(HOST_LIBS) $$(cat $(HOST)/kernel.libs)
 
 host: $(HOST)/$(HOST_NAME)
+
+HOST_LIB_OBJ = $(HOST)/embed.o
+HOST_LIB_FLAGS = $(HOST)/embed.flags
+HOST_LIB_CFLAGS = $(HOST)/embed.cflags
+HOST_LIB_LIBS = $(subst $(PRISM_LIB),$(abspath $(PRISM_LIB)),$(LIBS))
+HOST_LIB_PATHS = $(addprefix -L,$(addsuffix /lib,$(BREW_PREFIXES)))
+
+$(HOST_LIB_OBJ): $(HOST_DEPS)
+	$(HOST_CC) -DFX_NO_MAIN -c -o $@ src/main.c
+
+$(HOST_LIB_FLAGS): $(HOST_LIB_OBJ)
+	echo $(if $(NATIVE_FLAGS),$$(cat $(NATIVE_FLAGS))) $(HOST_LIB_LIBS) $(HOST_LIB_PATHS) $(HOST_LIBS) \
+	  $$(cat $(HOST)/kernel.libs) > $@
+
+$(HOST_LIB_CFLAGS): $(HOST_LIB_OBJ)
+	echo $(filter -DSP_%,$(HOST_CFLAGS)) \
+	  $$(sed -n -e '/^#define SPINEL_EXT_KERNEL/d' -e 's/^#define \([A-Za-z_0-9]*\) \(.*\)$$/-D\1=\2/p' \
+	    -e 's/^#define \([A-Za-z_0-9]*\)$$/-D\1/p' $(HOST)/kernel_defines.h) \
+	  -I$(abspath $(HOST)) -I$(abspath $(SPINEL))/lib > $@
+
+host-lib: $(HOST_LIB_OBJ) $(HOST_LIB_FLAGS) $(HOST_LIB_CFLAGS)
 
 HOST_REQUIRES = --require kernel/fluxpinel_cruby.rb --require $(KERNEL)
 
@@ -914,5 +938,5 @@ deps:
 clean:
 	rm -rf $(BUILD)
 
-.PHONY: all test park-audit host test-host test-embed test-valgrind oracle agree regress census why gem-oracle optcarrot deps gems libs install test-install test-xpin pregen test-bootstrap dist test-dist rbenv-def test-rbenv test-rbenv-archive \
+.PHONY: all test park-audit host host-lib test-host test-embed test-valgrind oracle agree regress census why gem-oracle optcarrot deps gems libs install test-install test-xpin pregen test-bootstrap dist test-dist rbenv-def test-rbenv test-rbenv-archive \
         clean FORCE

@@ -320,10 +320,7 @@ static const char *fx_opt_dir(const char *dir) {
   return abs;
 }
 
-/* The main program, as the command line names it: the code of -e, the
-   file, or stdin. Then -c checks it, or the libraries of -r load and the
-   program runs. With --irb, the libraries of -r load and IRB starts. */
-static void fx_run_main(void) {
+static void fx_options_apply(void) {
   SP_GC_SAVE();
   sp_StrArray *lp = sp_get_load_path();
   for (int i = 0; i < fx_opt.ndirs; i++) fx_strs_insert(lp, i, sp_str_dup(fx_opt_dir(fx_opt.dirs[i])));
@@ -334,6 +331,14 @@ static void fx_run_main(void) {
   fx_gem_load_path();
   if (fx_opt.verbose >= 0)
     fx_gvar_set("$VERBOSE", fx_opt.verbose == 0 ? sp_box_nil() : sp_box_bool(fx_opt.verbose == 2));
+}
+
+/* The main program, as the command line names it: the code of -e, the
+   file, or stdin. Then -c checks it, or the libraries of -r load and the
+   program runs. With --irb, the libraries of -r load and IRB starts. */
+static void fx_run_main(void) {
+  SP_GC_SAVE();
+  fx_options_apply();
   char *buf;
   size_t len;
   const char *real = L.path;
@@ -382,8 +387,7 @@ static void fx_run_main(void) {
 
 static int fx_main_rc;   /* the exit status of a program that ends at its last line */
 
-static void fx_body(void) {
-  SP_GC_SAVE();
+static void fx_runtime_init(void) {
   fx_tu_init();
   fx_bop_init();
   L.ctl_val = sp_box_nil();
@@ -422,8 +426,25 @@ static void fx_body(void) {
   sp_sig_install_defaults();
 #endif
   fx_fs_init();
-  /* main holds the walker lock until the program ends (fx_tu.c) */
   fx_lock_init();
+}
+
+static void fx_runtime_end(void) {
+  /* the at_exit hooks, then the finalizers: a hook that exits or raises
+     decides the status, as in the main of AOT code. The hooks run before
+     the drain of the scheduler, as on the paths of exit and of an uncaught
+     raise: Fluxpinel always runs the threaded runtime, and a collection in
+     a hook after the drain waits for the workers that the drain stopped */
+  fx_main_rc = sp_at_exit_run(0);
+  /* the threads that still run need the lock to finish */
+  fx_lock_set_depth(0);
+  fx_sched_end();
+}
+
+static void fx_body(void) {
+  SP_GC_SAVE();
+  fx_runtime_init();
+  /* main holds the walker lock until the program ends (fx_tu.c) */
   fx_lock();
 
 #ifdef FX_KERNEL_MAIN
@@ -447,15 +468,7 @@ static void fx_body(void) {
 #endif
   /* a break of a Proc whose call has returned reaches the top */
   if (L.ctl == FX_CTL_BREAK_BLOCK) fx_gap("break from a block whose call has returned");
-  /* the at_exit hooks, then the finalizers: a hook that exits or raises
-     decides the status, as in the main of AOT code. The hooks run before
-     the drain of the scheduler, as on the paths of exit and of an uncaught
-     raise: Fluxpinel always runs the threaded runtime, and a collection in
-     a hook after the drain waits for the workers that the drain stopped */
-  fx_main_rc = sp_at_exit_run(0);
-  /* the threads that still run need the lock to finish */
-  fx_lock_set_depth(0);
-  fx_sched_end();
+  fx_runtime_end();
 }
 
 #ifdef __APPLE__
@@ -478,6 +491,34 @@ static const char *fx_exe_path(const char *argv0) {
   return real ? real : argv0;
 }
 
+#ifdef FX_NO_MAIN
+#include "fluxpinel_embed.h"
+
+int fx_embed_init(int argc, char **argv) {
+  fx_exe_real = fx_exe_path(argv[0]);
+  int i = fx_options(argc, argv);
+  if (fx_opt.code || fx_opt.check || fx_opt.console || fx_opt.nlibs || fx_irb || fx_irb_port) {
+    fprintf(stderr, "%s: -c, -e, -r, --console, --irb and --irb-port are no options of an embedded Fluxpinel\n", argv[0]);
+    return 1;
+  }
+  L.path = strdup(argv[0]);
+  fx_argv0 = L.path;
+  L.args = argv + i;
+  L.nargs = argc - i;
+  fx_gap_raises = 1;
+  fx_runtime_init();
+  fx_lock();
+  fx_options_apply();
+  fx_lock_set_depth(0);
+  return 0;
+}
+
+int fx_embed_end(void) {
+  fx_lock();
+  fx_runtime_end();
+  return fx_main_rc;
+}
+#else
 int main(int argc, char **argv) {
   fx_proctitle_init(argc, argv);
   fx_exe_real = fx_exe_path(argv[0]);
@@ -537,3 +578,4 @@ int main(int argc, char **argv) {
   sp_main_stack_run(fx_body);
   return fx_main_rc;
 }
+#endif
