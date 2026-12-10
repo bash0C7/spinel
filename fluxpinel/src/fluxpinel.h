@@ -54,6 +54,7 @@ typedef struct {
                                  (an alias of one); 0 for the method of its own name */
   sp_sym orig;                /* an alias: the name of the method it copies
                                  (Method#original_name); 0 for a method of its own name */
+  int r2k;
 } FxMethod;
 
 typedef struct {

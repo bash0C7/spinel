@@ -76,6 +76,19 @@ static int fx_hash_class(sp_RbVal r, const char *name, int argc, sp_RbVal *argv,
     *out = fx_hash_box(h);
     return 1;
   }
+  if (argc == 1 && !blk && (FX_IS("ruby2_keywords_hash?") || FX_IS("ruby2_keywords_hash"))) {
+    sp_RbVal a = argv[0];
+    if (!fx_is_hash(a))
+      sp_raise_cls("TypeError", sp_sprintf("wrong argument type %s (expected Hash)",
+                                           a.tag == SP_TAG_NIL ? "nil" : a.tag == SP_TAG_BOOL ? (a.v.b ? "true" : "false")
+                                                                                              : fx_class_of(a)->name));
+    if (FX_IS("ruby2_keywords_hash?")) { *out = sp_box_bool(fx_r2k_flagged(a)); return 1; }
+    sp_RbVal c = fx_hash_box(fx_hash_dup((sp_PolyPolyHash *)a.v.p));
+    SP_GC_ROOT_RBVAL(c);
+    fx_r2k_flag(c);
+    *out = c;
+    return 1;
+  }
   if (!FX_IS("new")) return 0;
   /* Hash.new(capacity: n) sizes the table; the size is not visible */
   if (argc >= 1 && fx_is_hash(argv[argc - 1]) && argv[argc - 1].v.p == L.kwhash) argc--;

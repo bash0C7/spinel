@@ -1464,8 +1464,10 @@ static int fx_builtin_call_0(sp_RbVal recv, const char *name, int argc, sp_RbVal
      the other entries): the copy takes the ivars that the map of the
      runtime keeps for the receiver */
   if (r && recv.tag == SP_TAG_OBJ && (name[0] == 'd' || name[0] == 'c' || name[0] == 'm') &&
-      (!strcmp(name, "dup") || !strcmp(name, "clone") || !strcmp(name, "merge")))
+      (!strcmp(name, "dup") || !strcmp(name, "clone") || !strcmp(name, "merge"))) {
     sp_bivar_copy(recv, *out);
+    if (fx_r2k_flagged(*out)) sp_bivar_remove_obj(sp_bivar_key(*out), fx_r2k_name());
+  }
   return r;
 }
 

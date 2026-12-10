@@ -1637,6 +1637,20 @@ static int fx_ivar_in_map(sp_RbVal self, sp_RbVal holder) {
   return self.tag == SP_TAG_OBJ && self.v.p && self.cls_id != SP_BUILTIN_EXCEPTION && sp_bivar_keyed(self);
 }
 
+static sp_sym fx_r2k_name(void) {
+  static sp_sym s;
+  if (!s) s = sp_sym_intern("__ruby2_keywords__");
+  return s;
+}
+
+static int fx_r2k_flagged(sp_RbVal h) {
+  return h.tag == SP_TAG_OBJ && sp_poly_is_hash_kind(h.cls_id) && h.v.p && sp_bivar_defined(h, fx_r2k_name());
+}
+
+static void fx_r2k_flag(sp_RbVal h) {
+  sp_bivar_set(h, fx_r2k_name(), sp_box_bool(1));
+}
+
 static sp_RbVal fx_ivar_get(sp_RbVal self, sp_sym name) {
 #ifdef FX_KERNEL_IVARS
   const sp_insp_cls *d = fx_kernel_ivrow(self);
@@ -2072,7 +2086,8 @@ static sp_RbVal fx_respond_to(sp_RbVal r, sp_RbVal a, sp_RbVal all) {
     yes = fx_ffi_attached(r, mn, &key) != 0;
   }
   if (yes) return sp_box_bool(1);
-  if (pm || fx_kernel_private(mn)) return sp_box_bool(sp_poly_truthy(all));
+  if (pm || fx_kernel_private(mn) || (fx_class_value(r) && !strcmp(mn, "ruby2_keywords")))
+    return sp_box_bool(sp_poly_truthy(all));
   FxMethod *m = fx_find_hook(r, "respond_to_missing?");
   if (!m) return sp_box_bool(0);
   SP_GC_SAVE();
@@ -2160,7 +2175,16 @@ static int fx_object_core(sp_RbVal r, const char *name, int argc, sp_RbVal *argv
       if (d) { *out = fx_kernel_ivars(d, r); return 1; }
 #endif
       sp_RbVal h = fx_ivar_holder(r);
-      if (fx_ivar_in_map(r, h)) { *out = sp_box_poly_array(sp_bivar_list(r)); return 1; }
+      if (fx_ivar_in_map(r, h)) {
+        sp_PolyArray *all = sp_bivar_list(r);
+        SP_GC_ROOT(all);
+        sp_PolyArray *shown = sp_PolyArray_new();
+        SP_GC_ROOT(shown);
+        for (sp_int i = 0; i < all->len; i++)
+          if (all->data[i].v.i != (sp_int)fx_r2k_name()) sp_PolyArray_push(shown, all->data[i]);
+        *out = sp_box_poly_array(shown);
+        return 1;
+      }
       sp_PolyArray *a = sp_PolyArray_new();
       SP_GC_ROOT(a);
       if (fx_is_fx_object(h) && !fx_is_native_obj(h)) {
@@ -2792,6 +2816,25 @@ static int fx_class_core(FxFrame *f, sp_RbVal r, const char *name, int argc, sp_
     for (int i = 0; i < 2; i++) s[i] = fx_method_name_arg(argv[i], name);
     fx_alias(k, meta || (f && f->singleton_defs == 1), s[0], s[1]);
     *out = sp_box_sym(s[0]);
+    return 1;
+  }
+  if (!strcmp(name, "ruby2_keywords") && !blk) {
+    int single = meta || (f && f->singleton_defs == 1);
+    for (int i = 0; i < argc; i++) {
+      sp_sym s = fx_method_name_arg(argv[i], name);
+      FxMethod *m = single ? fx_find_smethod(k, s) : fx_find_method(k, s);
+      if (!m) {
+        const char *n = sp_sym_to_s(s);
+        if (single || !fx_no_builtin_method(k, n)) continue;
+        sp_raise_cls("NameError", sp_sprintf("undefined method '%s' for %s '%s'", n, k->is_module ? "module" : "class",
+                                             k->name));
+      }
+      const pm_parameters_node_t *ps = m->kind == FX_M_DEF && m->owner == k ? m->def->parameters : NULL;
+      if (ps && ps->rest && PM_NODE_TYPE_P(ps->rest, PM_REST_PARAMETER_NODE) && !ps->keywords.size &&
+          !ps->keyword_rest && !ps->posts.size)
+        m->r2k = 1;
+    }
+    *out = sp_box_nil();
     return 1;
   }
   if (!strcmp(name, "undef_method") || !strcmp(name, "remove_method")) {

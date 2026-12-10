@@ -687,7 +687,17 @@ static void fx_bind_list(FxFrame *f, const pm_parameters_node_t *ps, int argc, s
   if (fwd || (ps->rest && PM_NODE_TYPE_P(ps->rest, PM_REST_PARAMETER_NODE))) {
     sp_PolyArray *a = sp_PolyArray_new();
     SP_GC_ROOT(a);
-    while (ai < argc - npost) sp_PolyArray_push(a, argv[ai++]);
+    int r2k = kwp && !f->parent && f->method && f->method->r2k && argc > 0 && argv[argc - 1].tag == SP_TAG_OBJ &&
+              argv[argc - 1].v.p == kwp && fx_is_hash(argv[argc - 1]);
+    while (ai < argc - npost) {
+      if (r2k && ai == argc - 1) {
+        sp_RbVal h = fx_hash_box(fx_hash_dup((sp_PolyPolyHash *)argv[ai].v.p));
+        SP_GC_ROOT_RBVAL(h);
+        fx_r2k_flag(h);
+        sp_PolyArray_push(a, h);
+        ai++;
+      } else sp_PolyArray_push(a, argv[ai++]);
+    }
     pm_constant_id_t rn = ps->rest ? ((const pm_rest_parameter_node_t *)ps->rest)->name : 0;
     fx_frame_wb(f);   /* a default above can have moved the slots */
     *(rn ? fx_local(f, ps->rest, rn, 0) : &f->anon[0]) = sp_box_poly_array(a);
@@ -1214,6 +1224,16 @@ static int fx_args_spread(FxFrame *f, const pm_arguments_node_t *args, sp_PolyAr
       v = e ? fx_eval(f, e) : fx_method_frame(f)->anon[0];
       if (L.ctl != FX_CTL_NONE) return 0;
       fx_spread(out, v);
+      if (i + 1 == args->arguments.size && out->len > 0 && fx_r2k_flagged(out->data[out->len - 1])) {
+        sp_RbVal h = out->data[out->len - 1];
+        if (sp_poly_length(h) == 0) sp_PolyArray_pop(out);
+        else {
+          h = fx_hash_box(fx_hash_dup((sp_PolyPolyHash *)h.v.p));
+          SP_GC_ROOT_RBVAL(h);
+          sp_PolyArray_set(out, out->len - 1, h);
+          *kw = h.v.p;
+        }
+      }
     } else if (PM_NODE_TYPE_P(a, PM_FORWARDING_ARGUMENTS_NODE)) {
       FxFrame *mf = fx_method_frame(f);
       fx_spread(out, mf->anon[0]);
